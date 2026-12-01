@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">
+  <rect width="640" height="480" fill="#eef2f7"/>
+  <rect x="1" y="1" width="638" height="478" rx="28" fill="none" stroke="#d7dee8" stroke-width="2"/>
+  <g fill="none" stroke="#91a0b5" stroke-linecap="round" stroke-linejoin="round" stroke-width="14">
+    <path d="M209 287h222l-18-108H227l-18 108z"/>
+    <path d="M244 179l19-38h114l19 38M242 335h124"/>
+    <circle cx="258" cy="300" r="13"/><circle cx="383" cy="300" r="13"/>
+  </g>
+  <text x="320" y="397" fill="#66758b" font-family="Arial,sans-serif" font-size="24" text-anchor="middle">Foto alat belum tersedia</text>
+</svg>

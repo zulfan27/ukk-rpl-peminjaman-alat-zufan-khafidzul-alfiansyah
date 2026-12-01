@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220" role="img" aria-labelledby="title">
+  <title id="title">Logo Peminjaman Lab</title>
+  <path fill="#fff" d="M110 8 196 40v60c0 52-32 89-86 112-54-23-86-60-86-112V40z"/>
+  <path fill="#09264c" d="M110 20 184 47v52c0 44-27 76-74 97-47-21-74-53-74-97V47z"/>
+  <path fill="#e53949" d="M68 74h84v72H68z"/>
+  <path fill="#fff" d="M82 87h56v8H82zm0 18h56v8H82zm0 18h39v8H82z"/>
+  <path fill="#f3bf4b" d="M55 159h110v9H55z"/>
+  <path fill="#fff" d="M50 177h120v8H50z"/>
+  <circle cx="110" cy="59" r="13" fill="#e53949" stroke="#fff" stroke-width="5"/>
+</svg>
