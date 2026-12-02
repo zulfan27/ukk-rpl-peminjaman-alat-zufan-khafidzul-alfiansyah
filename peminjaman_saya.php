@@ -78,13 +78,18 @@ mysqli_stmt_close($list);
 <html lang="id">
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#176ee8">
+    <meta name="mobile-web-app-capable" content="yes">
     <title>Peminjaman Saya - Inventaris Lab</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="icon" type="image/png" href="assets/images/logo.png">
+    <link rel="apple-touch-icon" href="assets/images/logo.png">
+    <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="assets/css/branding.css">
 </head>
 <body class="bg-light">
-<nav class="navbar bg-white border-bottom"><div class="container">
+<nav class="navbar bg-white border-bottom sticky-top"><div class="container">
     <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="inventaris.php"><img class="brand-logo brand-logo-nav" src="assets/images/logo.png" alt="">Inventaris Lab</a>
     <div class="d-flex gap-2"><a href="inventaris.php" class="btn btn-outline-primary btn-sm">Katalog</a><a href="logout.php" class="btn btn-light btn-sm">Keluar</a></div>
 </div></nav>

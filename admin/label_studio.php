@@ -22,7 +22,7 @@ function loadLabelToolsData(): array
     if ($borrowedColumn && $loanToolColumn && $loanStatusColumn) {
         $borrowedStatement = mysqli_query(
             $conn,
-            "SELECT `$loanToolColumn` AS id_alat, COALESCE(SUM(CASE WHEN `$loanStatusColumn` = 'disetujui' THEN `$borrowedColumn` ELSE 0 END), 0) AS borrowed FROM peminjaman GROUP BY `$loanToolColumn`"
+            "SELECT `$loanToolColumn` AS id_alat, COALESCE(SUM(CASE WHEN LOWER(`$loanStatusColumn`) IN ('disetujui', 'dipinjam', 'aktif', 'borrowed') THEN `$borrowedColumn` ELSE 0 END), 0) AS borrowed FROM peminjaman GROUP BY `$loanToolColumn`"
         );
         if (!$borrowedStatement) {
             throw new RuntimeException('Tidak dapat menghitung unit alat yang sedang dipinjam: ' . mysqli_error($conn));
@@ -71,7 +71,24 @@ function loadLabelToolsData(): array
     foreach ($catalogForLabels as $tool) {
         $id = (int)$tool[$idColumn];
         $savedUnits = $unitsByTool[$id] ?? [];
-        $capacity = (int)$tool[$stockColumn] + ($capacityByTool[$id] ?? 0);
+        $borrowedCount = (int)($capacityByTool[$id] ?? 0);
+        $explicitBorrowed = 0;
+        foreach ($savedUnits as $su) {
+            if (($su['status'] ?? 'tersedia') === 'dipinjam' || ($su['loan_id'] ?? null) !== null) {
+                $explicitBorrowed++;
+            }
+        }
+        $remainingToMark = max(0, $borrowedCount - $explicitBorrowed);
+        foreach ($savedUnits as $idx => $su) {
+            if ($remainingToMark <= 0) {
+                break;
+            }
+            if (($su['status'] ?? 'tersedia') !== 'dipinjam' && ($su['loan_id'] ?? null) === null) {
+                $savedUnits[$idx]['status'] = 'dipinjam';
+                $remainingToMark--;
+            }
+        }
+        $capacity = (int)$tool[$stockColumn] + $borrowedCount;
         $capacity = max($capacity, count($savedUnits));
         $labelTools[] = [
             'id' => $id,
@@ -80,6 +97,7 @@ function loadLabelToolsData(): array
             'tool_barcode' => (string)(($barcodeColumn && !empty($tool[$barcodeColumn])) ? $tool[$barcodeColumn] : $tool[$codeColumn]),
             'category' => (string)$tool['nama_kategori'],
             'stock' => (int)$tool[$stockColumn],
+            'borrowed' => $borrowedCount,
             'condition' => (string)($tool[$conditionColumn] ?? 'baik'),
             'photo' => (string)($tool[$photoColumn] ?? ''),
             'capacity' => $capacity,
@@ -223,6 +241,19 @@ function renderLabelStudioStylesAndScript(array $labelTools, array $requestedLab
     .asset-sticker-identity.no-barcode .asset-sticker-barcode { display:none; }
     @media (max-width: 991.98px) {
         .asset-label-sheet { grid-template-columns:1fr; justify-items:center; overflow-x:auto; }
+    }
+    @media screen and (max-width: 767.98px) {
+        .asset-label-sheet { padding:10px; gap:10px; }
+        .asset-sticker { width:100%; max-width:340px; height:auto; min-height:126px; grid-template-columns:72px 1fr; grid-template-rows:34px 1fr; border-width:1.5px; border-radius:6px; }
+        .asset-sticker-logo { padding:6px; border-right-width:1px; }
+        .asset-sticker-logo-badge { width:54px; height:54px; padding:4px; border-radius:8px; }
+        .asset-sticker-title { padding:4px 8px; font-size:11px; }
+        .asset-sticker-kind { font-size:8px; padding:2px 5px; border-radius:3px; }
+        .asset-sticker-identity { grid-template-columns:1fr; gap:6px; padding:6px 8px; }
+        .asset-sticker-meta { gap:2px; }
+        .asset-sticker-id { font-size:11px; white-space:normal; word-break:break-all; }
+        .asset-sticker-human { font-size:10px; }
+        .asset-sticker-barcode { width:100%; max-width:190px; height:38px; justify-content:flex-start; }
     }
     @media print {
         @page { size:A4 portrait; margin:8mm; }

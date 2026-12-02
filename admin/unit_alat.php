@@ -65,6 +65,108 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
     redirectTo('unit_alat.php' . $redirectSuffix . ($redirectSuffix ? '&' : '?') . 'pesan=' . urlencode('Barcode unit berhasil diperbarui menjadi "' . $newBarcode . '".'));
 }
 
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'delete_unit') {
+    verifyCsrf();
+    if (!$canManage) {
+        http_response_code(403);
+        exit('Hanya admin yang dapat menghapus unit barang.');
+    }
+    $unitId = filter_var($_POST['id_unit'] ?? 0, FILTER_VALIDATE_INT);
+    $redirectSuffix = $selectedToolId > 0 ? '?alat_id=' . $selectedToolId : '';
+    if (!$unitId || $unitId < 1) {
+        redirectTo('unit_alat.php' . $redirectSuffix . ($redirectSuffix ? '&' : '?') . 'error=' . urlencode('ID unit tidak valid.'));
+    }
+
+    mysqli_begin_transaction($conn);
+    try {
+        $unitColumns = tableColumns('inventaris_unit');
+        $hasUnitStatus = in_array('status', $unitColumns, true);
+        $hasUnitLoan = in_array('id_peminjaman', $unitColumns, true);
+        $selectCols = 'id_unit, id_alat, nomor_unit, id_unik'
+            . ($hasUnitStatus ? ', status' : '')
+            . ($hasUnitLoan ? ', id_peminjaman' : '');
+        $unitStmt = executeStatement("SELECT $selectCols FROM inventaris_unit WHERE id_unit = ? FOR UPDATE", 'i', [$unitId]);
+        $unitRow = statementRow($unitStmt);
+        mysqli_stmt_close($unitStmt);
+        if (!$unitRow) {
+            throw new RuntimeException('Unit barang tidak ditemukan.');
+        }
+
+        $toolId = (int)$unitRow['id_alat'];
+        $stockColumn = firstColumn('alat', ['stok', 'stock', 'jumlah']);
+        $toolIdColumn = firstColumn('alat', ['id_alat', 'id']);
+        $toolStmt = executeStatement("SELECT `$stockColumn` AS stok FROM alat WHERE `$toolIdColumn` = ? FOR UPDATE", 'i', [$toolId]);
+        $toolRow = statementRow($toolStmt);
+        mysqli_stmt_close($toolStmt);
+
+        $borrowedColumn = firstColumn('peminjaman', ['jumlah', 'quantity']);
+        $loanToolColumn = firstColumn('peminjaman', ['id_alat', 'alat_id']);
+        $loanStatusColumn = firstColumn('peminjaman', ['status', 'status_peminjaman']);
+        $borrowedCount = 0;
+        if ($borrowedColumn && $loanToolColumn && $loanStatusColumn) {
+            $borrowedStmt = executeStatement(
+                "SELECT COALESCE(SUM(`$borrowedColumn`), 0) AS borrowed FROM peminjaman WHERE `$loanToolColumn` = ? AND LOWER(`$loanStatusColumn`) IN ('disetujui', 'dipinjam', 'aktif', 'borrowed')",
+                'i',
+                [$toolId]
+            );
+            $borrowedCount = (int)(statementRow($borrowedStmt)['borrowed'] ?? 0);
+            mysqli_stmt_close($borrowedStmt);
+        }
+
+        $orderedCols = 'id_unit' . ($hasUnitStatus ? ', status' : '') . ($hasUnitLoan ? ', id_peminjaman' : '');
+        $orderedStmt = executeStatement("SELECT $orderedCols FROM inventaris_unit WHERE id_alat = ? ORDER BY nomor_unit ASC FOR UPDATE", 'i', [$toolId]);
+        $orderedUnits = statementRows($orderedStmt);
+        mysqli_stmt_close($orderedStmt);
+
+        $explicitBorrowedCount = 0;
+        foreach ($orderedUnits as $entry) {
+            if (($hasUnitStatus && strtolower((string)($entry['status'] ?? '')) === 'dipinjam')
+                || ($hasUnitLoan && $entry['id_peminjaman'] !== null)) {
+                $explicitBorrowedCount++;
+            }
+        }
+        $unmarkedBorrowed = max(0, $borrowedCount - $explicitBorrowedCount);
+        $unmarkedRank = 0;
+        foreach ($orderedUnits as $entry) {
+            $entryExplicit = ($hasUnitStatus && strtolower((string)($entry['status'] ?? '')) === 'dipinjam')
+                || ($hasUnitLoan && $entry['id_peminjaman'] !== null);
+            if (!$entryExplicit) {
+                $unmarkedRank++;
+            }
+            if ((int)$entry['id_unit'] === (int)$unitId) {
+                break;
+            }
+        }
+
+        $isExplicitBorrowed = ($hasUnitStatus && strtolower((string)($unitRow['status'] ?? '')) === 'dipinjam')
+            || ($hasUnitLoan && $unitRow['id_peminjaman'] !== null);
+        $unitLabel = 'Unit #' . str_pad((string)$unitRow['nomor_unit'], 2, '0', STR_PAD_LEFT);
+
+        if ($isExplicitBorrowed || ($unmarkedBorrowed > 0 && $unmarkedRank <= $unmarkedBorrowed) || count($orderedUnits) <= $borrowedCount) {
+            throw new RuntimeException($unitLabel . ' (' . $unitRow['id_unik'] . ') tidak dapat dihapus karena masih sedang dipinjam.');
+        }
+
+        $delStmt = executeStatement('DELETE FROM inventaris_unit WHERE id_unit = ?', 'i', [$unitId]);
+        $deleted = mysqli_stmt_affected_rows($delStmt) === 1;
+        mysqli_stmt_close($delStmt);
+        if (!$deleted) {
+            throw new RuntimeException('Gagal menghapus unit barang.');
+        }
+
+        if ($toolRow && (int)$toolRow['stok'] > 0) {
+            $stockStmt = executeStatement("UPDATE alat SET `$stockColumn` = `$stockColumn` - 1 WHERE `$toolIdColumn` = ? AND `$stockColumn` > 0", 'i', [$toolId]);
+            mysqli_stmt_close($stockStmt);
+        }
+
+        writeActivity('Menghapus unit barang', $unitLabel . ' (' . $unitRow['id_unik'] . ')');
+        mysqli_commit($conn);
+        redirectTo('unit_alat.php' . $redirectSuffix . ($redirectSuffix ? '&' : '?') . 'pesan=' . urlencode($unitLabel . ' berhasil dihapus.'));
+    } catch (Throwable $exception) {
+        mysqli_rollback($conn);
+        redirectTo('unit_alat.php' . $redirectSuffix . ($redirectSuffix ? '&' : '?') . 'error=' . urlencode($exception->getMessage()));
+    }
+}
+
 $labelData = loadLabelToolsData();
 $labelTools = $labelData['tools'];
 $allUnits = $labelData['units'];
@@ -133,7 +235,7 @@ showMessage();
                     </div>
                 </div>
             </div>
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2">
                 <span class="badge text-bg-primary fs-6"><?= count($toolUnits) ?> unit</span>
                 <a href="label_alat.php?mode=unit&ids[]=<?= (int)$tool['id'] ?>" class="btn btn-sm btn-outline-primary">
                     <i class="bi bi-printer me-1"></i>Cetak <?= count($toolUnits) ?: (int)$tool['capacity'] ?> Barcode Unit
@@ -154,12 +256,14 @@ showMessage();
                         <?php if ($canManage): ?><th style="width:250px">Ubah Kode Barcode Unit</th><?php endif; ?>
                         <th>Kondisi</th>
                         <th>Status</th>
+                        <?php if ($canManage): ?><th class="text-end">Aksi</th><?php endif; ?>
                     </tr>
                 </thead>
                 <tbody>
                     <?php foreach ($toolUnits as $unit): ?>
                         <?php $unitPad = str_pad((string)(int)$unit['number'], 2, '0', STR_PAD_LEFT); ?>
                         <?php $barcodeSvg = code128Svg((string)$unit['barcode']); ?>
+                        <?php $isBorrowed = ($unit['status'] ?? 'tersedia') === 'dipinjam'; ?>
                         <tr>
                             <td><span class="badge text-bg-light border fw-semibold">Unit #<?= h($unitPad) ?></span></td>
                             <td class="fw-semibold"><?= h($tool['name']) ?> #<?= h($unitPad) ?></td>
@@ -172,7 +276,7 @@ showMessage();
                             </td>
                             <?php if ($canManage): ?>
                             <td>
-                                <form method="post" class="input-group input-group-sm">
+                                <form method="post" class="input-group input-group-sm" style="min-width:195px">
                                     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                                     <input type="hidden" name="action" value="update_barcode">
                                     <input type="hidden" name="alat_id" value="<?= (int)$selectedToolId ?>">
@@ -200,12 +304,32 @@ showMessage();
                                     <span class="badge <?= $unit['condition'] === 'baik' ? 'text-bg-success' : ($unit['condition'] === 'rusak ringan' ? 'text-bg-warning' : 'text-bg-danger') ?>"><?= h(ucfirst($unit['condition'])) ?></span>
                                 <?php endif; ?>
                             </td>
-                            <td><span class="badge <?= ($unit['status'] ?? 'tersedia') === 'dipinjam' ? 'text-bg-warning' : 'text-bg-success' ?>"><?= h(ucfirst($unit['status'] ?? 'tersedia')) ?></span></td>
+                            <td><span class="badge <?= $isBorrowed ? 'text-bg-warning' : 'text-bg-success' ?>"><?= h(ucfirst($unit['status'] ?? 'tersedia')) ?></span></td>
+                            <?php if ($canManage): ?>
+                            <td class="text-end text-nowrap">
+                                <?php if ($isBorrowed): ?>
+                                    <button class="btn btn-sm btn-outline-secondary" type="button" disabled title="Unit masih dipinjam dan tidak dapat dihapus"><i class="bi bi-lock me-1"></i>Dipinjam</button>
+                                <?php else: ?>
+                                    <button
+                                        class="btn btn-sm btn-outline-danger open-delete-unit"
+                                        type="button"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#modalHapusUnit"
+                                        data-unit-id="<?= (int)$unit['id_unit'] ?>"
+                                        data-unit-name="<?= h($tool['name'] . ' #' . $unitPad) ?>"
+                                        data-unit-code="<?= h($unit['id']) ?>"
+                                        data-unit-barcode="<?= h($unit['barcode']) ?>"
+                                        title="Hapus unit">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                <?php endif; ?>
+                            </td>
+                            <?php endif; ?>
                         </tr>
                     <?php endforeach; ?>
                     <?php if (!$toolUnits): ?>
                         <tr>
-                            <td colspan="<?= $canManage ? 7 : 6 ?>" class="text-center text-muted py-4">Belum ada data unit tersimpan untuk <?= h($tool['name']) ?>. Gunakan menu <a href="label_alat.php?ids[]=<?= (int)$tool['id'] ?>">Label &amp; Barcode Aset</a> untuk mencetak dan menerbitkan unitnya.</td>
+                            <td colspan="<?= $canManage ? 8 : 6 ?>" class="text-center text-muted py-4">Belum ada data unit tersimpan untuk <?= h($tool['name']) ?>. Gunakan menu <a href="label_alat.php?ids[]=<?= (int)$tool['id'] ?>">Label &amp; Barcode Aset</a> untuk mencetak dan menerbitkan unitnya.</td>
                         </tr>
                     <?php endif; ?>
                 </tbody>
@@ -213,5 +337,53 @@ showMessage();
         </div>
     </div>
 <?php endforeach; ?>
+
+<?php if ($canManage): ?>
+<div class="modal fade" id="modalHapusUnit" tabindex="-1" aria-labelledby="modalHapusUnitTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" class="modal-content border-0 shadow-lg">
+            <div class="modal-header bg-danger text-white">
+                <h2 class="modal-title fs-6 fw-bold" id="modalHapusUnitTitle"><i class="bi bi-exclamation-triangle me-2"></i>Konfirmasi Hapus Unit Barang</h2>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+                <input type="hidden" name="action" value="delete_unit">
+                <input type="hidden" name="alat_id" value="<?= (int)$selectedToolId ?>">
+                <input type="hidden" name="id_unit" id="deleteUnitId" value="">
+                <p class="mb-3">Apakah Anda yakin ingin menghapus unit barang berikut?</p>
+                <div class="border rounded-3 bg-light p-3 small mb-3">
+                    <div><strong>Nama Unit:</strong> <span id="deleteUnitName" class="text-dark"></span></div>
+                    <div><strong>ID Unik:</strong> <code id="deleteUnitCode" class="text-primary"></code></div>
+                    <div><strong>Barcode Unit:</strong> <code id="deleteUnitBarcode"></code></div>
+                </div>
+                <div class="alert alert-warning small mb-0">
+                    <i class="bi bi-info-circle me-1"></i>Unit yang masih dipinjam tidak dapat dihapus. Menghapus unit tersedia akan mengurangi stok alat sebanyak 1 unit.
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-danger"><i class="bi bi-trash me-1"></i>Ya, Hapus Unit</button>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const unitIdInput = document.getElementById('deleteUnitId');
+    const unitNameText = document.getElementById('deleteUnitName');
+    const unitCodeText = document.getElementById('deleteUnitCode');
+    const unitBarcodeText = document.getElementById('deleteUnitBarcode');
+    document.querySelectorAll('.open-delete-unit').forEach(function (button) {
+        button.addEventListener('click', function () {
+            unitIdInput.value = button.dataset.unitId || '';
+            unitNameText.textContent = button.dataset.unitName || '-';
+            unitCodeText.textContent = button.dataset.unitCode || '-';
+            unitBarcodeText.textContent = button.dataset.unitBarcode || '-';
+        });
+    });
+});
+</script>
+<?php endif; ?>
 
 <?php pageFooter(); ?>

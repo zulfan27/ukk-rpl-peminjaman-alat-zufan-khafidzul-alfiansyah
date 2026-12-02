@@ -222,7 +222,7 @@ showMessage();
 ?>
 <?php if ($receipt): ?>
     <style>
-        .receipt-screen { max-width: 520px; margin: 0 auto 1.5rem; background: #fff; border: 1px solid #e4e7ec; border-radius: 10px; padding: 18px 24px; }
+        .receipt-screen { box-sizing: border-box; width: 100%; max-width: 520px; margin: 0 auto 1.5rem; background: #fff; border: 1px solid #e4e7ec; border-radius: 10px; padding: 16px 18px; }
         .loan-receipt { font-family: Arial, sans-serif; color: #111; }
         .loan-receipt .receipt-head { display: flex; align-items: center; gap: 12px; border-bottom: 1px dashed #333; padding-bottom: 12px; }
         .loan-receipt .receipt-logo { width: 58px; height: 58px; object-fit: contain; }
@@ -233,7 +233,7 @@ showMessage();
         .loan-receipt .receipt-row span:first-child { color: #555; }
         .loan-receipt .receipt-row strong { text-align: right; }
         .transaction-label { border-top: 1px dashed #333; margin-top: 14px; padding-top: 10px; text-align: center; page-break-inside: avoid; }
-        .transaction-label svg { max-width: 260px; height: 54px; }
+        .transaction-label svg { width: 100%; max-width: 260px; height: 54px; }
         .transaction-label .transaction-code { font-family: monospace; font-size: 13px; font-weight: 700; margin-top: 4px; }
         .receipt-footer { text-align: center; border-top: 1px dashed #333; margin-top: 12px; padding-top: 8px; font-size: 11px; }
         @media print {
@@ -330,7 +330,7 @@ document.addEventListener('DOMContentLoaded', function () {
         <div class="col-12"><button class="btn btn-primary"><i class="bi bi-check2-circle me-1"></i>Simpan & buat struk</button></div>
     </form>
 </div></div>
-<div class="card border-0 shadow-sm"><div class="card-header bg-white fw-semibold">Transaksi terbaru</div><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+<div class="card border-0 shadow-sm"><div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2"><span class="fw-semibold">Transaksi terbaru</span><a href="laporan_peminjaman.php" class="btn btn-sm btn-outline-primary"><i class="bi bi-file-earmark-arrow-down me-1"></i>Laporan PDF / Excel</a></div><div class="table-responsive"><table class="table table-hover align-middle mb-0">
     <thead class="table-light"><tr><th>Nomor struk</th><th>Peminjam</th><th>Alat</th><th>Jumlah</th><th>Jatuh tempo</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
     <tbody><?php while ($row = mysqli_fetch_assoc($list)): ?>
         <tr>

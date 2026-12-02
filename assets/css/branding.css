@@ -126,6 +126,11 @@ body > main .card {
 }
 
 @media (max-width: 767.98px) {
+    html,
+    body {
+        overflow-x: hidden;
+    }
+
     body::before {
         background-position: center 58%;
         background-size: 96vw auto;
@@ -134,6 +139,42 @@ body > main .card {
 
     .brand-logo-login {
         height: 128px;
+    }
+
+    .table-responsive {
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .form-control,
+    .form-select {
+        font-size: 16px;
+    }
+
+    .app-sidebar .nav-link {
+        padding: .65rem .85rem;
+    }
+
+    .topbar h1 {
+        font-size: 1.15rem;
+    }
+
+    .nav-pills .nav-link {
+        font-size: .875rem;
+        padding: .45rem .75rem;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .btn-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .35rem;
+    }
+
+    .btn-group > .btn {
+        flex: 1 1 auto;
+        border-radius: .375rem !important;
+        margin-left: 0 !important;
     }
 }
 

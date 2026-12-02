@@ -1,0 +1,19 @@
+{
+  "name": "Inventaris Lab Komputer",
+  "short_name": "Inventaris Lab",
+  "description": "Sistem peminjaman, pengembalian, label barcode, dan laporan inventaris alat lab komputer.",
+  "start_url": "./login.php",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f6fb",
+  "theme_color": "#176ee8",
+  "icons": [
+    {
+      "src": "assets/images/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
