@@ -14,3 +14,12 @@ CREATE TABLE IF NOT EXISTS inventaris_unit (
         ON UPDATE CASCADE
         ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE inventaris_unit
+    ADD COLUMN IF NOT EXISTS kondisi ENUM('baik','rusak ringan','rusak berat')
+    NOT NULL DEFAULT 'baik';
+ALTER TABLE inventaris_unit
+    ADD COLUMN IF NOT EXISTS status ENUM('tersedia','dipinjam') NOT NULL DEFAULT 'tersedia';
+ALTER TABLE inventaris_unit
+    ADD COLUMN IF NOT EXISTS id_peminjaman INT NULL,
+    ADD KEY IF NOT EXISTS idx_inventaris_unit_peminjaman (id_peminjaman);

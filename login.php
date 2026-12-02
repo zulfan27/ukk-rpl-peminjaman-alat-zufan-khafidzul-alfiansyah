@@ -55,12 +55,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <title>Login - Inventaris Lab</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="icon" type="image/png" href="assets/images/logo.png">
+    <link rel="stylesheet" href="assets/css/branding.css">
 </head>
-<body class="bg-light">
+<body>
 <main class="container min-vh-100 d-flex align-items-center justify-content-center py-4">
     <div class="card border-0 shadow-sm w-100" style="max-width:420px">
         <div class="card-body p-4 p-md-5">
-            <div class="text-center mb-4"><i class="bi bi-tools fs-1 text-primary"></i><h1 class="h4 fw-bold mt-2">Inventaris Lab</h1><p class="text-muted">Masuk sebagai admin, petugas, atau peminjam</p></div>
+            <div class="text-center mb-4"><img class="brand-logo brand-logo-login" src="assets/images/logo.png" alt="Logo Peminjaman Alat Lab Komputer"><h1 class="h4 fw-bold mt-2">Inventaris Lab</h1><p class="text-muted">Masuk sebagai admin, petugas, atau peminjam</p></div>
             <?php if ($error): ?><div class="alert alert-danger"><?= h($error) ?></div><?php endif; ?>
             <form method="post">
                 <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">

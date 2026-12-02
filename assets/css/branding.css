@@ -1,0 +1,144 @@
+:root {
+    --brand-navy: #101f55;
+    --brand-blue: #087ff5;
+    --brand-purple: #642ce7;
+    --brand-ink: #172554;
+    --brand-surface: rgba(255, 255, 255, .94);
+}
+
+html {
+    min-height: 100%;
+    background: #f4f6fb;
+}
+
+body {
+    position: relative;
+    isolation: isolate;
+    min-height: 100vh;
+    background-color: #f4f6fb !important;
+    color: var(--brand-ink);
+}
+
+body::before {
+    position: fixed;
+    z-index: -1;
+    inset: 0;
+    background-image: url("../images/logo.png");
+    background-repeat: no-repeat;
+    background-position: right 4vw center;
+    background-size: min(72vw, 980px) auto;
+    content: "";
+    opacity: .07;
+    pointer-events: none;
+}
+
+.brand-logo {
+    display: block;
+    width: 48px;
+    height: 48px;
+    flex: 0 0 auto;
+    object-fit: contain;
+}
+
+.brand-logo-sidebar {
+    width: 54px;
+    height: 54px;
+    border-radius: 12px;
+    background: #fff;
+}
+
+.brand-logo-login {
+    width: min(100%, 240px);
+    height: 152px;
+    margin: 0 auto;
+}
+
+.brand-logo-nav {
+    width: 46px;
+    height: 46px;
+}
+
+.app-sidebar {
+    background: linear-gradient(165deg, #101b46, #172b68 68%, #37217c) !important;
+}
+
+.app-sidebar .nav-link {
+    border-radius: .7rem;
+    transition: background-color .18s ease, color .18s ease, transform .18s ease;
+}
+
+.app-sidebar .nav-link:hover {
+    transform: translateX(2px);
+    background: rgba(128, 115, 255, .2) !important;
+}
+
+.app-sidebar .nav-link.active {
+    background: linear-gradient(100deg, #176ee8, #6939dc) !important;
+}
+
+.app-content .card,
+body > main .card {
+    background-color: var(--brand-surface);
+    backdrop-filter: blur(3px);
+}
+
+.navbar {
+    background-color: rgba(255, 255, 255, .96) !important;
+    backdrop-filter: blur(10px);
+}
+
+.navbar-brand {
+    color: var(--brand-navy);
+}
+
+.btn {
+    transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease;
+}
+
+.btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 .35rem .85rem rgba(32, 54, 120, .16);
+}
+
+.btn-primary {
+    --bs-btn-bg: #176ee8;
+    --bs-btn-border-color: #176ee8;
+    --bs-btn-hover-bg: #125cc5;
+    --bs-btn-hover-border-color: #125cc5;
+    --bs-btn-active-bg: #104da5;
+    --bs-btn-active-border-color: #104da5;
+}
+
+.btn-outline-primary {
+    --bs-btn-color: #4f32c4;
+    --bs-btn-border-color: #684ce0;
+    --bs-btn-hover-bg: #5d3bd3;
+    --bs-btn-hover-border-color: #5d3bd3;
+    --bs-btn-hover-color: #fff;
+}
+
+.text-primary {
+    color: #5637cb !important;
+}
+
+.bg-primary {
+    background-color: #176ee8 !important;
+}
+
+@media (max-width: 767.98px) {
+    body::before {
+        background-position: center 58%;
+        background-size: 96vw auto;
+        opacity: .055;
+    }
+
+    .brand-logo-login {
+        height: 128px;
+    }
+}
+
+@media print {
+    body::before {
+        display: none !important;
+    }
+}

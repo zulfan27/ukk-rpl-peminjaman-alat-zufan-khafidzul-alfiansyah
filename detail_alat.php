@@ -65,6 +65,16 @@ if ($equipment && $loanId && $loanEquipmentId && $loanUserId && $userId) {
 }
 $barcodeSvg = $equipment ? code39Svg((string)$equipment[$codeColumn]) : null;
 $barcodeHtml = $barcodeSvg ? $barcodeSvg : '';
+$equipmentUnits = [];
+if ($equipment) {
+    $unitStatement = executeStatement(
+        'SELECT nomor_unit, id_unik, barcode_value FROM inventaris_unit WHERE id_alat = ? ORDER BY nomor_unit',
+        'i',
+        [(int)$equipment[$idColumn]]
+    );
+    $equipmentUnits = statementRows($unitStatement);
+    mysqli_stmt_close($unitStatement);
+}
 ?>
 <!doctype html>
 <html lang="id">
@@ -74,10 +84,12 @@ $barcodeHtml = $barcodeSvg ? $barcodeSvg : '';
     <title><?= $equipment ? h($equipment[$nameColumn]) : 'Alat tidak ditemukan' ?> - Inventaris Lab</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="icon" type="image/png" href="assets/images/logo.png">
+    <link rel="stylesheet" href="assets/css/branding.css">
     <style>body{background:#f4f6f9}.detail-photo{width:100%;height:min(68vw,440px);object-fit:cover}</style>
 </head>
 <body>
-<nav class="navbar bg-white border-bottom"><div class="container"><a class="navbar-brand fw-bold" href="inventaris.php"><i class="bi bi-tools text-primary me-2"></i>Inventaris Lab</a><a href="inventaris.php" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i>Kembali ke inventaris</a></div></nav>
+<nav class="navbar bg-white border-bottom"><div class="container"><a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="inventaris.php"><img class="brand-logo brand-logo-nav" src="assets/images/logo.png" alt="Logo Peminjaman Alat Lab Komputer"><span>Inventaris Lab</span></a><a href="inventaris.php" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i>Kembali ke inventaris</a></div></nav>
 <main class="container py-4 py-lg-5">
 <?php if (!$equipment): ?>
     <div class="alert alert-warning">Alat tidak ditemukan, atau stok alat ini sedang tidak tersedia.</div>
@@ -88,10 +100,37 @@ $barcodeHtml = $barcodeSvg ? $barcodeSvg : '';
             <div class="text-uppercase small text-muted mb-2"><?= h($equipment['nama_kategori']) ?></div><h1 class="h2 fw-bold"><?= h($equipment[$nameColumn]) ?></h1><p class="text-muted">Kode alat <code class="fs-6"><?= h($equipment[$codeColumn]) ?></code></p>
             <div class="d-flex gap-2 flex-wrap mb-4"><span class="badge fs-6 <?= (int)$equipment[$stockColumn] > 0 ? 'text-bg-success' : 'text-bg-secondary' ?>"><?= (int)$equipment[$stockColumn] ?> unit tersedia</span><span class="badge fs-6 <?= ($equipment[$conditionColumn] ?? '') === 'baik' ? 'text-bg-success' : 'text-bg-warning' ?>"><?= h(ucfirst($equipment[$conditionColumn] ?? '—')) ?></span></div>
             <h2 class="h6 fw-semibold">Keterangan</h2><p><?= nl2br(h($equipment[$descriptionColumn] ?? 'Belum ada keterangan.')) ?></p>
-            <h2 class="h6 fw-semibold mt-4">Barcode Code 39</h2><div class="border rounded bg-white p-3 text-center" style="max-width:380px"><?php if ($barcodeHtml): ?><?= $barcodeHtml ?><code class="d-block mt-1"><?= h($equipment[$codeColumn]) ?></code><?php else: ?><div class="alert alert-warning mb-0">Kode alat ini tidak mendukung karakter barcode Code 39.</div><?php endif; ?><div class="small text-muted mt-2">Nilai barcode yang dicetak: Kode alat</div></div>
-            <?php if ($isStaff): ?><a class="btn btn-primary mt-4" href="admin/label_alat.php?ids[]=<?= (int)$equipment[$idColumn] ?>"><i class="bi bi-upc me-1"></i>Preview & cetak label</a><?php endif; ?>
+            <h2 class="h6 fw-semibold mt-4">Barcode Alat (Jenis Alat)</h2><div class="border rounded bg-white p-3 text-center" style="max-width:380px"><?php if ($barcodeHtml): ?><?= $barcodeHtml ?><code class="d-block mt-1"><?= h($equipment[$codeColumn]) ?></code><?php else: ?><div class="alert alert-warning mb-0">Kode alat ini tidak mendukung karakter barcode Code 39.</div><?php endif; ?><div class="small text-muted mt-2">Barcode induk jenis alat: <?= h($equipment[$codeColumn]) ?></div></div>
+            <?php if (($user['role'] ?? '') === 'peminjam'): ?><a class="btn btn-primary mt-4" href="peminjaman_saya.php"><i class="bi bi-send me-1"></i>Ajukan peminjaman alat ini</a>
+            <?php elseif (!$user): ?><a class="btn btn-primary mt-4" href="login.php"><i class="bi bi-box-arrow-in-right me-1"></i>Masuk untuk meminjam</a><?php endif; ?>
+            <?php if ($isStaff): ?><a class="btn btn-primary mt-4" href="admin/label_alat.php?mode=both&ids[]=<?= (int)$equipment[$idColumn] ?>"><i class="bi bi-upc me-1"></i>Preview &amp; cetak 2 barcode (Alat + Unit)</a><?php endif; ?>
         </div></div></div>
     </div>
+    <?php if ($equipmentUnits): ?>
+    <section class="card border-0 shadow-sm mt-4">
+        <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="fw-semibold"><i class="bi bi-upc-scan me-2"></i>Barcode Unit Alat (<?= count($equipmentUnits) ?> unit berbeda)</span>
+            <?php if ($isStaff): ?>
+                <div class="d-flex gap-2">
+                    <a class="btn btn-sm btn-outline-secondary" href="admin/unit_alat.php?alat_id=<?= (int)$equipment[$idColumn] ?>">Tabel unit admin</a>
+                    <a class="btn btn-sm btn-outline-primary" href="admin/label_alat.php?ids[]=<?= (int)$equipment[$idColumn] ?>">Cetak semua label</a>
+                </div>
+            <?php endif; ?>
+        </div>
+        <div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>No. Unit</th><th>Nama Unit</th><th>ID Unik Unit</th><th>Barcode Code-128</th></tr></thead><tbody>
+            <?php foreach ($equipmentUnits as $unit): ?>
+                <?php $unitPad = str_pad((string)(int)$unit['nomor_unit'], 2, '0', STR_PAD_LEFT); ?>
+                <?php $unitBarcode = code128Svg((string)$unit['barcode_value']); ?>
+                <tr>
+                    <td><span class="badge text-bg-light border">#<?= h($unitPad) ?></span></td>
+                    <td class="fw-semibold"><?= h($equipment[$nameColumn]) ?> — Unit <?= h($unitPad) ?></td>
+                    <td><code class="text-primary fw-semibold"><?= h($unit['id_unik']) ?></code></td>
+                    <td><?php if ($unitBarcode): ?><div class="border rounded bg-white p-1" style="width:165px;height:36px"><?= $unitBarcode ?></div><?php endif; ?><div class="small text-muted font-monospace mt-1" style="font-size:.72rem"><?= h($unit['barcode_value']) ?></div></td>
+                </tr>
+            <?php endforeach; ?>
+        </tbody></table></div>
+    </section>
+    <?php endif; ?>
     <section class="card border-0 shadow-sm mt-4"><div class="card-header bg-white fw-semibold"><i class="bi bi-clock-history me-2"></i>Riwayat peminjaman alat</div><div class="table-responsive"><table class="table table-hover mb-0"><thead class="table-light"><tr><th>No. transaksi</th><?php if ($isStaff): ?><th>Peminjam</th><?php endif; ?><th>Tanggal pinjam</th><th>Jatuh tempo</th><th>Status</th></tr></thead><tbody>
         <?php foreach ($history as $loan): ?><tr><td><?= h(formatReceiptCode((int)$loan['loan_id'])) ?></td><?php if ($isStaff): ?><td><?= h($loan['borrower_name'] ?? '—') ?></td><?php endif; ?><td><?= h($loan['borrowed_on'] ?? '—') ?></td><td><?= h($loan['due_on'] ?? '—') ?></td><td><?= h($loan['loan_status'] ?? '—') ?></td></tr><?php endforeach; ?>
         <?php if (!$history): ?><tr><td colspan="<?= $isStaff ? 5 : 4 ?>" class="text-center text-muted py-4">Belum ada riwayat peminjaman.</td></tr><?php endif; ?>

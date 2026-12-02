@@ -24,6 +24,71 @@ if (!$loanId || !$loanUserId || !$loanEquipmentId || !$loanQuantity || !$loanSta
     throw new RuntimeException('Struktur tabel belum mendukung transaksi peminjaman.');
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array(($_POST['action'] ?? ''), ['approve', 'reject'], true)) {
+    verifyCsrf();
+    $id = (int)($_POST['id'] ?? 0);
+    $action = (string)$_POST['action'];
+    if ($id < 1) {
+        redirectTo('peminjaman.php?error=' . urlencode('Pengajuan tidak valid.'));
+    }
+    mysqli_begin_transaction($conn);
+    try {
+        $loanStatement = executeStatement("SELECT * FROM peminjaman WHERE `$loanId` = ? FOR UPDATE", 'i', [$id]);
+        $loan = statementRow($loanStatement);
+        mysqli_stmt_close($loanStatement);
+        if (!$loan) {
+            throw new RuntimeException('Pengajuan tidak ditemukan.');
+        }
+        if (strtolower((string)$loan[$loanStatus]) !== 'menunggu') {
+            throw new RuntimeException('Pengajuan sudah diproses.');
+        }
+        $note = trim((string)($_POST['catatan'] ?? ''));
+        if ($action === 'approve') {
+            $quantity = (int)$loan[$loanQuantity];
+            $activeStatement = executeStatement("SELECT COALESCE(SUM(`$loanQuantity`),0) AS total FROM peminjaman WHERE `$loanUserId` = ? AND `$loanId` <> ? AND LOWER(`$loanStatus`) IN ('menunggu','disetujui','dipinjam','aktif')", 'ii', [(int)$loan[$loanUserId], (int)$loan[$loanId]]);
+            $activeCount = (int)(statementRow($activeStatement)['total'] ?? 0);
+            mysqli_stmt_close($activeStatement);
+            if ($activeCount + $quantity > 3) {
+                throw new RuntimeException('Batas peminjaman pengguna adalah 3 barang. Peminjam sudah memiliki ' . $activeCount . ' barang aktif.');
+            }
+            $toolStatement = executeStatement("SELECT `$equipmentStock` AS stok" . ($equipmentCondition ? ", `$equipmentCondition` AS kondisi" : '') . " FROM alat WHERE `$equipmentId` = ? FOR UPDATE", 'i', [(int)$loan[$loanEquipmentId]]);
+            $tool = statementRow($toolStatement);
+            mysqli_stmt_close($toolStatement);
+            $quantity = (int)$loan[$loanQuantity];
+            if (!$tool || (int)$tool['stok'] < $quantity) {
+                throw new RuntimeException('Stok alat tidak mencukupi untuk menyetujui pengajuan.');
+            }
+            if (($tool['kondisi'] ?? 'baik') !== 'baik') {
+                throw new RuntimeException('Alat tidak dalam kondisi baik.');
+            }
+            $stockUpdate = executeStatement("UPDATE alat SET `$equipmentStock` = `$equipmentStock` - ? WHERE `$equipmentId` = ? AND `$equipmentStock` >= ?", 'iii', [$quantity, (int)$loan[$loanEquipmentId], $quantity]);
+            mysqli_stmt_close($stockUpdate);
+        }
+        $newStatus = $action === 'approve' ? 'disetujui' : 'ditolak';
+        $sets = ["`$loanStatus` = ?", "`$loanOfficerId` = ?"];
+        $values = [$newStatus, (int)(currentUser()['id_user'] ?? 0)];
+        $types = 'si';
+        if ($loanNote && $note !== '') {
+            $sets[] = "`$loanNote` = ?";
+            $values[] = $note;
+            $types .= 's';
+        }
+        $values[] = $id;
+        $types .= 'i';
+        $statusUpdate = executeStatement('UPDATE peminjaman SET ' . implode(', ', $sets) . " WHERE `$loanId` = ?", $types, $values);
+        mysqli_stmt_close($statusUpdate);
+        writeActivity($action === 'approve' ? 'Menyetujui peminjaman' : 'Menolak peminjaman', formatReceiptCode($id));
+        mysqli_commit($conn);
+        if ($action === 'approve') {
+            redirectTo('peminjaman.php?struk=' . urlencode(formatReceiptCode($id)) . '&cetak=1&pesan=' . urlencode('Pengajuan berhasil disetujui.'));
+        }
+        redirectTo('peminjaman.php?pesan=' . urlencode('Pengajuan berhasil ditolak.'));
+    } catch (Throwable $exception) {
+        mysqli_rollback($conn);
+        redirectTo('peminjaman.php?error=' . urlencode($exception->getMessage()));
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'create') {
     verifyCsrf();
     $borrowerId = (int)($_POST['id_user'] ?? 0);
@@ -43,6 +108,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
         mysqli_stmt_close($userStatement);
         if (!$borrower) {
             throw new RuntimeException('Peminjam tidak ditemukan atau akunnya tidak aktif.');
+        }
+        $activeStatement = executeStatement("SELECT COALESCE(SUM(`$loanQuantity`),0) AS total FROM peminjaman WHERE `$loanUserId` = ? AND LOWER(`$loanStatus`) IN ('menunggu','disetujui','dipinjam','aktif')", 'i', [$borrowerId]);
+        $activeCount = (int)(statementRow($activeStatement)['total'] ?? 0);
+        mysqli_stmt_close($activeStatement);
+        if ($activeCount + $quantity > 3) {
+            throw new RuntimeException('Batas peminjaman pengguna adalah 3 barang. Peminjam sudah memiliki ' . $activeCount . ' barang aktif.');
         }
         $toolStatement = executeStatement("SELECT `$equipmentStock` AS stok" . ($equipmentCondition ? ", `$equipmentCondition` AS kondisi" : '') . " FROM alat WHERE `$equipmentId` = ? FOR UPDATE", 'i', [$toolId]);
         $tool = statementRow($toolStatement);
@@ -96,12 +167,21 @@ $receipt = null;
 $receiptCode = trim((string)($_GET['struk'] ?? ''));
 if ($receiptCode !== '' && ($id = receiptId($receiptCode)) !== null) {
     $statement = executeStatement(
-        "SELECT p.*, p.`$loanId` AS receipt_id, u.`" . ($userName ?? $userId) . "` AS borrower_name, a.`" . ($equipmentName ?? $equipmentId) . "` AS equipment_name FROM peminjaman p LEFT JOIN users u ON p.`$loanUserId` = u.`$userId` LEFT JOIN alat a ON p.`$loanEquipmentId` = a.`$equipmentId` WHERE p.`$loanId` = ? LIMIT 1",
+        "SELECT p.*, p.`$loanId` AS receipt_id, u.`" . ($userName ?? $userId) . "` AS borrower_name, a.`" . ($equipmentName ?? $equipmentId) . "` AS equipment_name, a.`" . (firstColumn('alat', ['kode_alat', 'kode', 'code']) ?? $equipmentId) . "` AS equipment_code FROM peminjaman p LEFT JOIN users u ON p.`$loanUserId` = u.`$userId` LEFT JOIN alat a ON p.`$loanEquipmentId` = a.`$equipmentId` WHERE p.`$loanId` = ? LIMIT 1",
         'i',
         [$id]
     );
     $receipt = statementRow($statement);
     mysqli_stmt_close($statement);
+    if ($receipt) {
+        $unitStatement = executeStatement(
+            'SELECT nomor_unit, id_unik, barcode_value FROM inventaris_unit WHERE id_alat = ? ORDER BY nomor_unit LIMIT ?',
+            'ii',
+            [(int)$receipt[$loanEquipmentId], (int)$receipt[$loanQuantity]]
+        );
+        $receipt['units'] = statementRows($unitStatement);
+        mysqli_stmt_close($unitStatement);
+    }
 }
 
 $usersSql = "SELECT `$userId` AS id_user" . ($userName ? ", `$userName` AS nama" : '') . (firstColumn('users', ['username']) ? ", username" : '') . ' FROM users' . ($userStatus ? " WHERE `$userStatus` = 'aktif' OR `$userStatus` = 1" : '') . ' ORDER BY ' . ($userName ? "`$userName`" : "`$userId`");
@@ -110,19 +190,134 @@ $toolsSql = "SELECT `$equipmentId` AS id_alat, `$equipmentName` AS nama_alat, `$
 $tools = statementRows(executeStatement($toolsSql));
 $list = mysqli_query($conn, "SELECT p.*, u.`" . ($userName ?? $userId) . "` AS borrower_name, a.`" . ($equipmentName ?? $equipmentId) . "` AS equipment_name" . ($equipmentPhoto ? ", a.`$equipmentPhoto` AS equipment_photo" : '') . " FROM peminjaman p LEFT JOIN users u ON p.`$loanUserId` = u.`$userId` LEFT JOIN alat a ON p.`$loanEquipmentId` = a.`$equipmentId` ORDER BY p.`$loanId` DESC LIMIT 50");
 
+$unitSearch = trim((string)($_GET['cari_unit'] ?? ''));
+$unitMatches = [];
+if ($unitSearch !== '') {
+    $unitStatement = executeStatement(
+        'SELECT id_unit, id_alat, nomor_unit, id_unik, barcode_value FROM inventaris_unit WHERE barcode_value = ? OR id_unik = ? OR barcode_value LIKE ? OR id_unik LIKE ? ORDER BY id_alat, nomor_unit',
+        'ssss',
+        [$unitSearch, $unitSearch, '%' . $unitSearch . '%', '%' . $unitSearch . '%']
+    );
+    $matchedUnits = statementRows($unitStatement);
+    mysqli_stmt_close($unitStatement);
+    foreach ($matchedUnits as $matchedUnit) {
+        $loanStatement = executeStatement(
+            "SELECT p.*, u.`" . ($userName ?? $userId) . "` AS borrower_name, a.`" . ($equipmentName ?? $equipmentId) . "` AS equipment_name FROM peminjaman p LEFT JOIN users u ON p.`$loanUserId` = u.`$userId` LEFT JOIN alat a ON p.`$loanEquipmentId` = a.`$equipmentId` WHERE p.`$loanEquipmentId` = ? AND LOWER(p.`$loanStatus`) IN ('menunggu','disetujui','dipinjam','aktif') ORDER BY p.`$loanId` DESC",
+            'i',
+            [(int)$matchedUnit['id_alat']]
+        );
+        $matchedLoans = statementRows($loanStatement);
+        mysqli_stmt_close($loanStatement);
+        if ($matchedLoans) {
+            $unitMatches[] = [
+                'unit' => $matchedUnit,
+                'loans' => $matchedLoans,
+            ];
+        }
+    }
+}
+
 pageHeader('Transaksi Peminjaman', 'peminjaman');
 showMessage();
 ?>
 <?php if ($receipt): ?>
-    <div class="card border-0 shadow-sm mb-4" id="receipt"><div class="card-body p-4">
-        <div class="d-flex justify-content-between align-items-start"><div><div class="text-uppercase small text-muted">Struk peminjaman</div><h2 class="h4 fw-bold"><?= h(formatReceiptCode((int)$receipt['receipt_id'])) ?></h2></div><i class="bi bi-tools fs-2"></i></div>
-        <hr><div class="row g-2 small"><div class="col-sm-6"><strong>Peminjam:</strong> <?= h($receipt['borrower_name'] ?? '—') ?></div><div class="col-sm-6"><strong>Alat:</strong> <?= h($receipt['equipment_name'] ?? '—') ?></div>
-            <div class="col-sm-6"><strong>Jumlah:</strong> <?= (int)($receipt[$loanQuantity] ?? 0) ?></div><div class="col-sm-6"><strong>Status:</strong> <?= h($receipt[$loanStatus] ?? '—') ?></div>
-            <div class="col-sm-6"><strong>Tanggal pinjam:</strong> <?= h($receipt[$loanDate] ?? '—') ?></div><div class="col-sm-6"><strong>Jatuh tempo:</strong> <?= h($receipt[$dueDate] ?? '—') ?></div>
-        </div><hr><p class="mb-0 text-muted small">Simpan kode struk ini untuk proses pengembalian.</p>
-        <button class="btn btn-primary mt-3 no-print" onclick="window.print()"><i class="bi bi-printer me-1"></i>Cetak struk</button>
-    </div></div>
+    <style>
+        .receipt-screen { max-width: 520px; margin: 0 auto 1.5rem; background: #fff; border: 1px solid #e4e7ec; border-radius: 10px; padding: 18px 24px; }
+        .loan-receipt { font-family: Arial, sans-serif; color: #111; }
+        .loan-receipt .receipt-head { display: flex; align-items: center; gap: 12px; border-bottom: 1px dashed #333; padding-bottom: 12px; }
+        .loan-receipt .receipt-logo { width: 58px; height: 58px; object-fit: contain; }
+        .loan-receipt .receipt-title { flex: 1; text-align: center; }
+        .loan-receipt .receipt-title small { display: block; font-size: 12px; letter-spacing: 1px; }
+        .loan-receipt .receipt-title strong { display: block; font-size: 20px; margin-top: 3px; }
+        .loan-receipt .receipt-row { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dotted #bbb; padding: 7px 0; font-size: 13px; }
+        .loan-receipt .receipt-row span:first-child { color: #555; }
+        .loan-receipt .receipt-row strong { text-align: right; }
+        .transaction-label { border-top: 1px dashed #333; margin-top: 14px; padding-top: 10px; text-align: center; page-break-inside: avoid; }
+        .transaction-label svg { max-width: 260px; height: 54px; }
+        .transaction-label .transaction-code { font-family: monospace; font-size: 13px; font-weight: 700; margin-top: 4px; }
+        .receipt-footer { text-align: center; border-top: 1px dashed #333; margin-top: 12px; padding-top: 8px; font-size: 11px; }
+        @media print {
+            @page { size: 80mm auto; margin: 4mm; }
+            body * { visibility: hidden !important; }
+            .receipt-screen, .receipt-screen * { visibility: visible !important; }
+            .receipt-screen { position: absolute; left: 0; top: 0; width: 72mm; max-width: none; margin: 0; border: 0; border-radius: 0; padding: 0; }
+            .no-print { display: none !important; }
+        }
+    </style>
+    <div class="receipt-screen loan-receipt" id="receipt">
+        <div class="receipt-head">
+            <img class="receipt-logo" src="../assets/images/logo.png" alt="Logo">
+            <div class="receipt-title">
+                <small>STRUK PEMINJAMAN</small>
+                <strong><?= h(formatReceiptCode((int)$receipt['receipt_id'])) ?></strong>
+            </div>
+        </div>
+        <div class="receipt-row"><span>Peminjam</span><strong><?= h($receipt['borrower_name'] ?? '—') ?></strong></div>
+        <div class="receipt-row"><span>Nama alat</span><strong><?= h($receipt['equipment_name'] ?? '—') ?></strong></div>
+        <div class="receipt-row"><span>Jumlah barang</span><strong><?= (int)($receipt[$loanQuantity] ?? 0) ?> unit</strong></div>
+        <div class="receipt-row"><span>Tanggal pinjam</span><strong><?= h($receipt[$loanDate] ?? '—') ?></strong></div>
+        <div class="receipt-row"><span>Jatuh tempo</span><strong><?= h($receipt[$dueDate] ?? '—') ?></strong></div>
+        <div class="receipt-row"><span>Status</span><strong><?= h(ucfirst($receipt[$loanStatus] ?? '—')) ?></strong></div>
+
+        <?php $transactionSvg = code128Svg(formatReceiptCode((int)$receipt['receipt_id'])); ?>
+        <div class="transaction-label">
+            <?php if ($transactionSvg): ?><div><?= $transactionSvg ?></div><?php endif; ?>
+            <div class="transaction-code"><?= h(formatReceiptCode((int)$receipt['receipt_id'])) ?></div>
+            <small>Scan kode ini untuk pengembalian</small>
+        </div>
+        <div class="receipt-footer">
+            Simpan struk ini sebagai bukti peminjaman<br>
+            Maksimal peminjaman: 3 barang
+        </div>
+    </div>
+    <div class="text-center no-print mb-4">
+        <button class="btn btn-primary" onclick="window.print()"><i class="bi bi-printer me-1"></i>Cetak struk beserta label unit</button>
+    </div>
 <?php elseif ($receiptCode !== ''): ?><div class="alert alert-warning">Struk <?= h($receiptCode) ?> tidak ditemukan.</div><?php endif; ?>
+<?php if ($receipt && isset($_GET['cetak']) && $_GET['cetak'] === '1'): ?>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    window.setTimeout(function () {
+        window.print();
+    }, 300);
+});
+</script>
+<?php endif; ?>
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white fw-semibold"><i class="bi bi-upc-scan me-2"></i>Cari peminjaman dari label/struk unit</div>
+    <div class="card-body">
+        <form method="get" class="input-group">
+            <input class="form-control" name="cari_unit" value="<?= h($unitSearch) ?>" placeholder="Pindai barcode unit atau masukkan ID unik" autofocus>
+            <button class="btn btn-primary"><i class="bi bi-search me-1"></i>Cari</button>
+        </form>
+        <?php if ($unitSearch !== ''): ?>
+            <?php if ($unitMatches): ?>
+                <div class="table-responsive mt-3">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light"><tr><th>Unit ditemukan</th><th>Barcode / ID Unik</th><th>Peminjam</th><th>Kode struk</th><th>Alat</th><th>Status</th><th>Aksi</th></tr></thead>
+                        <tbody>
+                            <?php foreach ($unitMatches as $match): ?>
+                                <?php foreach ($match['loans'] as $loan): ?>
+                                    <tr>
+                                        <td>Unit <?= str_pad((string)(int)$match['unit']['nomor_unit'], 2, '0', STR_PAD_LEFT) ?></td>
+                                        <td><code><?= h($match['unit']['barcode_value']) ?></code><br><small class="text-muted"><?= h($match['unit']['id_unik']) ?></small></td>
+                                        <td><?= h($loan['borrower_name'] ?? '—') ?></td>
+                                        <td><?= h(formatReceiptCode((int)$loan[$loanId])) ?></td>
+                                        <td><?= h($loan['equipment_name'] ?? '—') ?></td>
+                                        <td><span class="badge text-bg-primary"><?= h($loan[$loanStatus] ?? '—') ?></span></td>
+                                        <td><a class="btn btn-sm btn-outline-primary" href="peminjaman.php?struk=<?= h(formatReceiptCode((int)$loan[$loanId])) ?>">Buka struk</a></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php else: ?>
+                <div class="alert alert-warning mt-3 mb-0">Label unit tidak ditemukan atau tidak memiliki peminjaman aktif.</div>
+            <?php endif; ?>
+        <?php endif; ?>
+    </div>
+</div>
 <div class="card border-0 shadow-sm mb-4"><div class="card-header bg-white fw-semibold">Buat peminjaman baru</div><div class="card-body">
     <form method="post" class="row g-3">
         <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>"><input type="hidden" name="action" value="create">
@@ -136,8 +331,37 @@ showMessage();
     </form>
 </div></div>
 <div class="card border-0 shadow-sm"><div class="card-header bg-white fw-semibold">Transaksi terbaru</div><div class="table-responsive"><table class="table table-hover align-middle mb-0">
-    <thead class="table-light"><tr><th>Nomor struk</th><th>Peminjam</th><th>Alat</th><th>Jumlah</th><th>Jatuh tempo</th><th>Status</th></tr></thead>
-    <tbody><?php while ($row = mysqli_fetch_assoc($list)): ?><tr><td><a href="peminjaman.php?struk=<?= h(formatReceiptCode((int)$row[$loanId])) ?>"><?= h(formatReceiptCode((int)$row[$loanId])) ?></a></td><td><?= h($row['borrower_name'] ?? '—') ?></td><td><div class="d-flex align-items-center gap-2"><?php if ($equipmentPhoto): ?><img src="<?= h(equipmentPhotoUrl($row['equipment_photo'] ?? null, true)) ?>" alt="" width="42" height="36" class="rounded object-fit-cover border"><?php endif; ?><span><?= h($row['equipment_name'] ?? '—') ?></span></div></td><td><?= (int)$row[$loanQuantity] ?></td><td><?= h($row[$dueDate] ?? '—') ?></td><td><span class="badge text-bg-<?= ($row[$loanStatus] ?? '') === 'dikembalikan' ? 'success' : (($row[$loanStatus] ?? '') === 'ditolak' ? 'danger' : 'primary') ?>"><?= h($row[$loanStatus] ?? '—') ?></span></td></tr><?php endwhile; ?></tbody>
+    <thead class="table-light"><tr><th>Nomor struk</th><th>Peminjam</th><th>Alat</th><th>Jumlah</th><th>Jatuh tempo</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
+    <tbody><?php while ($row = mysqli_fetch_assoc($list)): ?>
+        <tr>
+            <td><a href="peminjaman.php?struk=<?= h(formatReceiptCode((int)$row[$loanId])) ?>"><?= h(formatReceiptCode((int)$row[$loanId])) ?></a></td>
+            <td><?= h($row['borrower_name'] ?? '—') ?></td>
+            <td><div class="d-flex align-items-center gap-2"><?php if ($equipmentPhoto): ?><img src="<?= h(equipmentPhotoUrl($row['equipment_photo'] ?? null, true)) ?>" alt="" width="42" height="36" class="rounded object-fit-cover border"><?php endif; ?><span><?= h($row['equipment_name'] ?? '—') ?></span></div></td>
+            <td><?= (int)$row[$loanQuantity] ?></td>
+            <td><?= h($row[$dueDate] ?? '—') ?></td>
+            <td><span class="badge text-bg-<?= ($row[$loanStatus] ?? '') === 'dikembalikan' ? 'success' : (($row[$loanStatus] ?? '') === 'ditolak' ? 'danger' : (($row[$loanStatus] ?? '') === 'menunggu' ? 'warning' : 'primary')) ?>"><?= h($row[$loanStatus] ?? '—') ?></span></td>
+            <td class="text-end text-nowrap">
+                <?php if (strtolower((string)$row[$loanStatus]) === 'menunggu'): ?>
+                    <form method="post" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+                        <input type="hidden" name="action" value="approve">
+                        <input type="hidden" name="id" value="<?= (int)$row[$loanId] ?>">
+                        <button class="btn btn-sm btn-success" title="Setujui"><i class="bi bi-check-lg"></i></button>
+                    </form>
+                    <form method="post" class="d-inline" onsubmit="return confirm('Tolak pengajuan ini?')">
+                        <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+                        <input type="hidden" name="action" value="reject">
+                        <input type="hidden" name="id" value="<?= (int)$row[$loanId] ?>">
+                        <button class="btn btn-sm btn-danger" title="Tolak"><i class="bi bi-x-lg"></i></button>
+                    </form>
+                <?php elseif (strtolower((string)$row[$loanStatus]) === 'disetujui'): ?>
+                    <a class="btn btn-sm btn-outline-primary" href="peminjaman.php?struk=<?= h(formatReceiptCode((int)$row[$loanId])) ?>&amp;cetak=1" title="Cetak struk">
+                        <i class="bi bi-printer"></i>
+                    </a>
+                <?php else: ?>—<?php endif; ?>
+            </td>
+        </tr>
+    <?php endwhile; ?></tbody>
 </table></div></div>
 <script>
 document.addEventListener('DOMContentLoaded', function () {

@@ -131,6 +131,37 @@ function equipmentPhotoUrl(?string $fileName, bool $fromAdmin = false): string
     return $prefix . rawurlencode(photoFileName($fileName));
 }
 
+function assignLoanUnits(int $loanId, int $toolId, int $quantity): void
+{
+    global $conn;
+    $columns = mysqli_query($conn, "SHOW COLUMNS FROM inventaris_unit");
+    $available = [];
+    while ($columns && $row = mysqli_fetch_assoc($columns)) {
+        $available[] = $row['Field'];
+    }
+    if (!in_array('status', $available, true) || !in_array('id_peminjaman', $available, true)) {
+        return;
+    }
+    $units = mysqli_query($conn, "SELECT id_unit FROM inventaris_unit WHERE id_alat = " . (int)$toolId . " AND status = 'tersedia' ORDER BY nomor_unit LIMIT " . (int)$quantity);
+    while ($units && $unit = mysqli_fetch_assoc($units)) {
+        $update = executeStatement("UPDATE inventaris_unit SET status = 'dipinjam', id_peminjaman = ? WHERE id_unit = ?", 'ii', [$loanId, (int)$unit['id_unit']]);
+        mysqli_stmt_close($update);
+    }
+}
+
+function releaseLoanUnits(int $loanId): void
+{
+    global $conn;
+    $columns = mysqli_query($conn, "SHOW COLUMNS FROM inventaris_unit");
+    $available = [];
+    while ($columns && $row = mysqli_fetch_assoc($columns)) {
+        $available[] = $row['Field'];
+    }
+    if (in_array('status', $available, true) && in_array('id_peminjaman', $available, true)) {
+        executeStatement("UPDATE inventaris_unit SET status = 'tersedia', id_peminjaman = NULL WHERE id_peminjaman = ?", 'i', [$loanId]);
+    }
+}
+
 function uploadEquipmentPhoto(array $upload): ?string
 {
     if (($upload['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
@@ -182,6 +213,11 @@ function assetIdentifier(string $format, string $code, int $unit): string
         '{YEAR}' => date('Y'),
         '{UNIT}' => $formattedUnit,
     ]);
+}
+
+function unitBarcodeCode(int $toolId, int $unit): string
+{
+    return '899' . str_pad((string)$toolId, 4, '0', STR_PAD_LEFT) . str_pad((string)$unit, 6, '0', STR_PAD_LEFT);
 }
 
 function code128Svg(string $value): ?string

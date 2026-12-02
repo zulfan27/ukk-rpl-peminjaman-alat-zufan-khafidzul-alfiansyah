@@ -53,6 +53,15 @@ Sistem memiliki tiga jenis pengguna:
 2. **Petugas** – Mengelola persetujuan peminjaman dan pengembalian alat.
 3. **Peminjam** – Mengajukan peminjaman alat dan melihat status peminjaman.
 
+### Akun demo siap digunakan
+
+| Role | Username | Kata sandi | Fitur utama |
+|---|---|---|---|
+| Admin | `admin` | `admin123` | Mengelola seluruh data, pengguna/RFID, kategori, alat, peminjaman, dan pengembalian |
+| Petugas | `petugas1` | `petugas123` | Menyetujui/menolak pengajuan, membuat transaksi, pemrosesan pengembalian, dan scan struk |
+| Peminjam/Siswa | `siswa1` | `siswa123` | Melihat katalog, mengajukan peminjaman, dan memantau status pengajuan |
+| Peminjam/Siswa | `siswa2` | `siswa123` | Melihat katalog, mengajukan peminjaman, dan memantau status pengajuan |
+
 ## ⚙️ Fitur Database
 
 ### 1. Stored Function
@@ -114,6 +123,9 @@ Jalankan `database/inventaris_unit_migration.sql` setelah memilih database `db_p
 4. Stok bertambah ketika alat dikembalikan.
 5. Denda keterlambatan sebesar Rp2.000 per hari per unit.
 6. Setiap aktivitas penting dicatat dalam tabel `log_aktivitas`.
+7. Batas peminjaman maksimal 3 barang untuk setiap peminjam.
+8. Admin dapat mengubah kondisi setiap unit alat pada menu **Unit per Barang**.
+9. Struk bukti peminjaman dapat dicetak oleh admin maupun peminjam.
 
 ## 🚀 Cara Menjalankan Database
 

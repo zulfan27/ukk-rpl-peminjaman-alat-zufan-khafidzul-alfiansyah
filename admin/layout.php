@@ -5,6 +5,8 @@ function pageHeader(string $title, string $active): void
     $links = [
         ['index', 'index.php', 'speedometer2', 'Dashboard'],
         ['alat', 'alat.php', 'grid', 'Inventaris Lab'],
+        ['unit_alat', 'unit_alat.php', 'list-ol', 'Unit per Barang'],
+        ['label_alat', 'label_alat.php', 'upc', 'Label & Barcode Aset'],
         ['kategori', 'kategori.php', 'tags', 'Kategori'],
         ['peminjaman', 'peminjaman.php', 'arrow-left-right', 'Peminjaman'],
         ['pengembalian', 'pengembalian.php', 'box-arrow-in-down', 'Pengembalian'],
@@ -21,19 +23,20 @@ function pageHeader(string $title, string $active): void
         <title><?= h($title) ?> - Inventaris Lab</title>
         <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
         <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+        <link rel="icon" type="image/png" href="../assets/images/logo.png">
+        <link rel="stylesheet" href="../assets/css/branding.css">
         <style>
-            body { background: #f4f6f9; }
-            .app-sidebar { width: 250px; min-height: 100vh; }
-            .app-sidebar .nav-link { color: #cbd5e1; }
-            .app-sidebar .nav-link.active, .app-sidebar .nav-link:hover { background: #263449; color: #fff; }
-            @media (max-width: 767.98px) { .app-sidebar { width: 100%; min-height: auto; } }
-            @media print { .app-sidebar, .no-print, .topbar { display: none !important; } body { background: #fff; } .app-content { padding: 0 !important; } }
+            .app-sidebar { position: fixed; top: 0; left: 0; width: 250px; height: 100vh; overflow-y: auto; z-index: 1030; }
+            .app-sidebar .nav-link { color: #e0e7ff; }
+            .app-content { margin-left: 250px; min-width: 0; }
+            @media (max-width: 767.98px) { .app-sidebar { position: static; width: 100%; height: auto; min-height: auto; overflow-y: visible; } .app-content { margin-left: 0; } }
+            @media print { .app-sidebar, .no-print, .topbar { display: none !important; } body { background: #fff; } .app-content { margin-left: 0 !important; padding: 0 !important; } }
         </style>
     </head>
     <body>
     <div class="d-md-flex">
         <aside class="app-sidebar bg-dark text-white p-3">
-            <a class="text-white text-decoration-none fw-bold fs-5 d-block mb-4" href="index.php"><i class="bi bi-tools me-2"></i>Inventaris Lab</a>
+            <a class="text-white text-decoration-none fw-bold fs-5 d-flex align-items-center gap-2 mb-4" href="index.php"><img class="brand-logo brand-logo-sidebar" src="../assets/images/logo.png" alt="Logo Peminjaman Alat Lab Komputer"><span>Inventaris Lab</span></a>
             <nav class="nav nav-pills flex-column gap-1">
                 <?php foreach ($links as [$key, $url, $icon, $label]): ?>
                     <?php if (($user['role'] ?? '') !== 'admin' && in_array($key, ['kategori', 'users'], true)) { continue; } ?>
@@ -47,7 +50,7 @@ function pageHeader(string $title, string $active): void
         </aside>
         <main class="app-content flex-grow-1 p-3 p-lg-4">
             <div class="topbar d-flex justify-content-between align-items-center mb-4">
-                <h1 class="h4 fw-bold mb-0"><?= h($title) ?></h1>
+                <h1 class="h4 fw-bold mb-0 d-flex align-items-center gap-2"><img class="brand-logo brand-logo-nav" src="../assets/images/logo.png" alt=""><span><?= h($title) ?></span></h1>
                 <span class="badge text-bg-light border">Database: db_peminjaman_alat</span>
             </div>
     <?php

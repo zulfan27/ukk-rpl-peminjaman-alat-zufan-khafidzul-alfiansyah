@@ -1,0 +1,217 @@
+<?php
+require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/layout.php';
+require_once __DIR__ . '/label_studio.php';
+
+$canManage = (currentUser()['role'] ?? '') === 'admin';
+$selectedToolId = filter_var($_REQUEST['alat_id'] ?? 0, FILTER_VALIDATE_INT);
+$selectedToolId = $selectedToolId !== false && $selectedToolId > 0 ? $selectedToolId : 0;
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'update_condition') {
+    verifyCsrf();
+    if (!$canManage) {
+        http_response_code(403);
+        exit('Hanya admin yang dapat mengubah kondisi unit.');
+    }
+    $unitId = filter_var($_POST['id_unit'] ?? 0, FILTER_VALIDATE_INT);
+    $condition = trim((string)($_POST['kondisi'] ?? ''));
+    $redirectSuffix = $selectedToolId > 0 ? '?alat_id=' . $selectedToolId : '';
+    if (!$unitId || !in_array($condition, ['baik', 'rusak ringan', 'rusak berat'], true)) {
+        redirectTo('unit_alat.php' . $redirectSuffix . ($redirectSuffix ? '&' : '?') . 'error=' . urlencode('Kondisi unit tidak valid.'));
+    }
+    $check = executeStatement('SELECT id_unit, nomor_unit, id_alat FROM inventaris_unit WHERE id_unit = ? LIMIT 1', 'i', [$unitId]);
+    $unitRow = statementRow($check);
+    mysqli_stmt_close($check);
+    if (!$unitRow) {
+        redirectTo('unit_alat.php' . $redirectSuffix . ($redirectSuffix ? '&' : '?') . 'error=' . urlencode('Unit barang tidak ditemukan.'));
+    }
+    $update = executeStatement("UPDATE inventaris_unit SET kondisi = ? WHERE id_unit = ?", 'si', [$condition, $unitId]);
+    mysqli_stmt_close($update);
+    writeActivity('Mengubah kondisi unit', 'Unit #' . str_pad((string)$unitRow['nomor_unit'], 2, '0', STR_PAD_LEFT) . ' alat #' . $unitRow['id_alat'] . ' menjadi ' . $condition);
+    redirectTo('unit_alat.php' . $redirectSuffix . ($redirectSuffix ? '&' : '?') . 'pesan=' . urlencode('Kondisi unit berhasil diperbarui.'));
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'update_barcode') {
+    verifyCsrf();
+    if (!$canManage) {
+        http_response_code(403);
+        exit('Hanya admin yang dapat mengubah barcode unit.');
+    }
+    $unitId = filter_var($_POST['id_unit'] ?? 0, FILTER_VALIDATE_INT);
+    $newBarcode = trim((string)($_POST['barcode_value'] ?? ''));
+    $redirectSuffix = $selectedToolId > 0 ? '?alat_id=' . $selectedToolId : '';
+
+    if (!$unitId || $unitId < 1 || $newBarcode === '' || strlen($newBarcode) > 160 || code128Svg($newBarcode) === null) {
+        redirectTo('unit_alat.php' . $redirectSuffix . ($redirectSuffix ? '&' : '?') . 'error=' . urlencode('Barcode unit tidak valid. Gunakan karakter ASCII Code-128 maksimal 160 karakter.'));
+    }
+
+    $unitStmt = executeStatement('SELECT id_unit, id_alat, nomor_unit FROM inventaris_unit WHERE id_unit = ? LIMIT 1', 'i', [$unitId]);
+    $unitRow = statementRow($unitStmt);
+    mysqli_stmt_close($unitStmt);
+    if (!$unitRow) {
+        redirectTo('unit_alat.php' . $redirectSuffix . ($redirectSuffix ? '&' : '?') . 'error=' . urlencode('Unit barang tidak ditemukan.'));
+    }
+
+    $dupStmt = executeStatement('SELECT COUNT(*) AS total FROM inventaris_unit WHERE barcode_value = ? AND id_unit <> ?', 'si', [$newBarcode, $unitId]);
+    $duplicate = (int)(statementRow($dupStmt)['total'] ?? 0);
+    mysqli_stmt_close($dupStmt);
+    if ($duplicate > 0) {
+        redirectTo('unit_alat.php' . $redirectSuffix . ($redirectSuffix ? '&' : '?') . 'error=' . urlencode('Barcode unit "' . $newBarcode . '" sudah dipakai oleh unit lain. Setiap unit harus berbeda.'));
+    }
+
+    $updateStmt = executeStatement('UPDATE inventaris_unit SET barcode_value = ? WHERE id_unit = ?', 'si', [$newBarcode, $unitId]);
+    mysqli_stmt_close($updateStmt);
+    writeActivity('Memperbarui barcode unit', 'Unit #' . str_pad((string)$unitRow['nomor_unit'], 2, '0', STR_PAD_LEFT) . ' -> ' . $newBarcode);
+    redirectTo('unit_alat.php' . $redirectSuffix . ($redirectSuffix ? '&' : '?') . 'pesan=' . urlencode('Barcode unit berhasil diperbarui menjadi "' . $newBarcode . '".'));
+}
+
+$labelData = loadLabelToolsData();
+$labelTools = $labelData['tools'];
+$allUnits = $labelData['units'];
+
+$selectedTool = null;
+foreach ($labelTools as $tool) {
+    if ((int)$tool['id'] === $selectedToolId) {
+        $selectedTool = $tool;
+        break;
+    }
+}
+if ($selectedToolId > 0 && !$selectedTool) {
+    $selectedToolId = 0;
+}
+
+pageHeader('Unit per Barang', 'unit_alat');
+showMessage();
+?>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <ul class="nav nav-pills gap-2">
+            <li class="nav-item">
+                <a class="nav-link bg-white border text-dark" href="alat.php">
+                    <i class="bi bi-grid me-1 text-primary"></i>Inventaris Lab (<?= count($labelTools) ?>)
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link active" href="unit_alat.php">
+                    <i class="bi bi-list-ol me-1"></i>Tabel 1 Barang Beda Unit (<?= count($allUnits) ?> unit)
+                </a>
+            </li>
+        </ul>
+    </div>
+    <a href="label_alat.php<?= $selectedToolId > 0 ? '?mode=both&ids[]=' . (int)$selectedToolId : '?mode=both' ?>" class="btn btn-primary">
+        <i class="bi bi-upc me-1"></i>Cetak Label <?= $selectedTool ? h($selectedTool['name']) : 'Semua Unit' ?>
+    </a>
+</div>
+
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body">
+        <div class="small fw-semibold text-muted text-uppercase mb-2">Pilih Barang untuk Melihat &amp; Mengatur Barcode Tiap Unitnya</div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="unit_alat.php" class="btn btn-sm <?= $selectedToolId === 0 ? 'btn-primary' : 'btn-outline-primary' ?>">
+                Semua Barang (<?= count($labelTools) ?> tabel · <?= count($allUnits) ?> unit)
+            </a>
+            <?php foreach ($labelTools as $tool): ?>
+                <a href="unit_alat.php?alat_id=<?= (int)$tool['id'] ?>" class="btn btn-sm <?= $selectedToolId === (int)$tool['id'] ? 'btn-primary' : 'btn-outline-secondary' ?>">
+                    <?= h($tool['name']) ?> <span class="badge <?= $selectedToolId === (int)$tool['id'] ? 'bg-white text-primary' : 'text-bg-light border' ?> ms-1"><?= count($tool['units']) ?></span>
+                </a>
+            <?php endforeach; ?>
+        </div>
+    </div>
+</div>
+
+<?php foreach ($labelTools as $tool): ?>
+    <?php if ($selectedToolId > 0 && (int)$tool['id'] !== $selectedToolId) { continue; } ?>
+    <?php $toolUnits = $tool['units']; ?>
+    <div class="card border-0 shadow-sm mb-4" id="tabel-unit-<?= (int)$tool['id'] ?>">
+        <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+            <div class="d-flex align-items-center gap-3">
+                <img src="<?= h(equipmentPhotoUrl($tool['photo'] ?: null, true)) ?>" alt="Foto <?= h($tool['name']) ?>" class="rounded object-fit-cover border" width="56" height="48">
+                <div>
+                    <h2 class="h6 fw-bold mb-0"><?= h($tool['name']) ?> — Tabel Unit Berbeda</h2>
+                    <div class="small text-muted">
+                        Kode Induk: <code><?= h($tool['code']) ?></code> · Barcode Alat: <code><?= h($tool['tool_barcode']) ?></code> · Kategori: <?= h($tool['category']) ?> · <strong><?= count($toolUnits) ?></strong> unit berbeda
+                    </div>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge text-bg-primary fs-6"><?= count($toolUnits) ?> unit</span>
+                <a href="label_alat.php?mode=unit&ids[]=<?= (int)$tool['id'] ?>" class="btn btn-sm btn-outline-primary">
+                    <i class="bi bi-printer me-1"></i>Cetak <?= count($toolUnits) ?: (int)$tool['capacity'] ?> Barcode Unit
+                </a>
+                <a href="label_alat.php?mode=both&ids[]=<?= (int)$tool['id'] ?>" class="btn btn-sm btn-primary">
+                    <i class="bi bi-upc-scan me-1"></i>Cetak 2 Barcode (Alat + Unit)
+                </a>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width:95px">No. Unit</th>
+                        <th>Nama Unit Barang</th>
+                        <th>ID Unik</th>
+                        <th style="width:210px">Visual Barcode Unit</th>
+                        <?php if ($canManage): ?><th style="width:250px">Ubah Kode Barcode Unit</th><?php endif; ?>
+                        <th>Kondisi</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($toolUnits as $unit): ?>
+                        <?php $unitPad = str_pad((string)(int)$unit['number'], 2, '0', STR_PAD_LEFT); ?>
+                        <?php $barcodeSvg = code128Svg((string)$unit['barcode']); ?>
+                        <tr>
+                            <td><span class="badge text-bg-light border fw-semibold">Unit #<?= h($unitPad) ?></span></td>
+                            <td class="fw-semibold"><?= h($tool['name']) ?> #<?= h($unitPad) ?></td>
+                            <td><code class="text-primary fw-semibold"><?= h($unit['id']) ?></code></td>
+                            <td>
+                                <?php if ($barcodeSvg): ?>
+                                    <div class="border rounded bg-white p-1" style="width:175px;height:36px"><?= $barcodeSvg ?></div>
+                                <?php endif; ?>
+                                <div class="small fw-semibold font-monospace mt-1 text-dark" style="font-size:.76rem"><?= h($unit['barcode']) ?></div>
+                            </td>
+                            <?php if ($canManage): ?>
+                            <td>
+                                <form method="post" class="input-group input-group-sm">
+                                    <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+                                    <input type="hidden" name="action" value="update_barcode">
+                                    <input type="hidden" name="alat_id" value="<?= (int)$selectedToolId ?>">
+                                    <input type="hidden" name="id_unit" value="<?= (int)$unit['id_unit'] ?>">
+                                    <input class="form-control font-monospace" name="barcode_value" maxlength="160" value="<?= h($unit['barcode']) ?>" aria-label="Barcode <?= h($tool['name']) ?> Unit <?= h($unitPad) ?>" required>
+                                    <button class="btn btn-outline-primary" type="submit" title="Simpan barcode unit ini">Simpan</button>
+                                </form>
+                            </td>
+                            <?php endif; ?>
+                            <td>
+                                <?php if ($canManage): ?>
+                                    <form method="post" class="d-flex gap-1 align-items-center">
+                                        <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+                                        <input type="hidden" name="action" value="update_condition">
+                                        <input type="hidden" name="alat_id" value="<?= (int)$selectedToolId ?>">
+                                        <input type="hidden" name="id_unit" value="<?= (int)$unit['id_unit'] ?>">
+                                        <select class="form-select form-select-sm" name="kondisi" aria-label="Kondisi <?= h($tool['name']) ?> Unit <?= h($unitPad) ?>">
+                                            <?php foreach (['baik', 'rusak ringan', 'rusak berat'] as $conditionOption): ?>
+                                                <option value="<?= h($conditionOption) ?>" <?= $unit['condition'] === $conditionOption ? 'selected' : '' ?>><?= h(ucfirst($conditionOption)) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <button class="btn btn-sm btn-outline-primary" type="submit">Simpan</button>
+                                    </form>
+                                <?php else: ?>
+                                    <span class="badge <?= $unit['condition'] === 'baik' ? 'text-bg-success' : ($unit['condition'] === 'rusak ringan' ? 'text-bg-warning' : 'text-bg-danger') ?>"><?= h(ucfirst($unit['condition'])) ?></span>
+                                <?php endif; ?>
+                            </td>
+                            <td><span class="badge <?= ($unit['status'] ?? 'tersedia') === 'dipinjam' ? 'text-bg-warning' : 'text-bg-success' ?>"><?= h(ucfirst($unit['status'] ?? 'tersedia')) ?></span></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <?php if (!$toolUnits): ?>
+                        <tr>
+                            <td colspan="<?= $canManage ? 7 : 6 ?>" class="text-center text-muted py-4">Belum ada data unit tersimpan untuk <?= h($tool['name']) ?>. Gunakan menu <a href="label_alat.php?ids[]=<?= (int)$tool['id'] ?>">Label &amp; Barcode Aset</a> untuk mencetak dan menerbitkan unitnya.</td>
+                        </tr>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+<?php endforeach; ?>
+
+<?php pageFooter(); ?>

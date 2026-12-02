@@ -24,12 +24,14 @@ $conditionColumn = firstColumn('alat', ['kondisi', 'condition']);
     <title>Inventaris Alat - Peminjaman Alat</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="icon" type="image/png" href="assets/images/logo.png">
+    <link rel="stylesheet" href="assets/css/branding.css">
     <style>body{background:#f4f6f9}.equipment-card{transition:transform .15s,box-shadow .15s}.equipment-card:hover{transform:translateY(-3px);box-shadow:0 1rem 2rem rgba(20,40,80,.12)!important}.equipment-photo{height:205px;object-fit:cover}.hero{background:linear-gradient(120deg,#102440,#176b87);color:white}</style>
 </head>
 <body>
 <nav class="navbar navbar-expand-lg bg-white border-bottom sticky-top"><div class="container">
-    <a class="navbar-brand fw-bold" href="inventaris.php"><i class="bi bi-tools text-primary me-2"></i>Inventaris Lab</a>
-    <div class="d-flex gap-2"><?php if ($isStaff): ?><a href="admin/index.php" class="btn btn-outline-primary btn-sm">Panel admin</a><?php endif; ?><?php if ($user): ?><a href="logout.php" class="btn btn-light btn-sm">Keluar</a><?php else: ?><a href="login.php" class="btn btn-primary btn-sm">Masuk</a><?php endif; ?></div>
+    <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="inventaris.php"><img class="brand-logo brand-logo-nav" src="assets/images/logo.png" alt="Logo Peminjaman Alat Lab Komputer"><span>Inventaris Lab</span></a>
+    <div class="d-flex gap-2"><?php if ($isStaff): ?><a href="admin/index.php" class="btn btn-outline-primary btn-sm">Panel petugas</a><?php elseif (($user['role'] ?? '') === 'peminjam'): ?><a href="peminjaman_saya.php" class="btn btn-primary btn-sm">Peminjaman saya</a><?php endif; ?><?php if ($user): ?><a href="logout.php" class="btn btn-light btn-sm">Keluar</a><?php else: ?><a href="login.php" class="btn btn-primary btn-sm">Masuk</a><?php endif; ?></div>
 </div></nav>
 <main class="container py-4 py-lg-5">
     <section class="hero rounded-4 p-4 p-lg-5 mb-4"><div class="row align-items-center g-3"><div class="col-lg-8"><div class="text-uppercase small opacity-75 mb-2">Katalog peralatan sekolah</div><h1 class="display-6 fw-bold">Inventaris alat & barang</h1><p class="mb-0 opacity-75">Temukan alat berdasarkan kategori, kondisi, dan ketersediaan stok.</p></div><div class="col-lg-4 text-lg-end"><span class="badge rounded-pill bg-white text-primary fs-6"><?= count($items) ?> alat ditemukan</span></div></div></section>

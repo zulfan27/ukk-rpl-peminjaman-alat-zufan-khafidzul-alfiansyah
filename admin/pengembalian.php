@@ -11,6 +11,7 @@ $loanDue = firstColumn('peminjaman', ['tgl_kembali_rencana', 'tanggal_jatuh_temp
 $equipmentId = firstColumn('alat', ['id_alat', 'id']);
 $equipmentName = firstColumn('alat', ['nama_alat', 'nama', 'name']);
 $stockColumn = firstColumn('alat', ['stok', 'stock', 'jumlah']);
+$equipmentConditionColumn = firstColumn('alat', ['kondisi', 'condition']);
 $returnLoanId = firstColumn('pengembalian', ['id_peminjaman', 'peminjaman_id', 'loan_id']);
 $returnOfficer = firstColumn('pengembalian', ['id_petugas', 'id_admin', 'officer_id']);
 $returnDate = firstColumn('pengembalian', ['tgl_kembali', 'tanggal_kembali', 'returned_at']);
@@ -48,6 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'retur
         $due = new DateTimeImmutable(substr((string)$loan[$loanDue], 0, 10));
         $returnedDate = new DateTimeImmutable($returnedOn);
         $lateDays = max(0, (int)$due->diff($returnedDate)->format('%r%a'));
+        $quantity = (int)$loan[$loanQuantity];
         $returnFields = [];
         $returnValues = [];
         $returnTypes = '';
@@ -63,16 +65,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'retur
         $addReturn($returnDate, $returnedOn, 's');
         $addReturn($returnCondition, $condition, 's');
         $addReturn($lateColumn, $lateDays, 'i');
-        $addReturn($fineColumn, 0, 'd');
+        $fine = $lateDays * 2000 * $quantity;
+        $addReturn($fineColumn, $fine, 'd');
         $addReturn($returnNote, $note, 's');
         $returnSql = 'INSERT INTO pengembalian (' . implode(', ', array_map(static fn($field) => "`$field`", $returnFields)) . ') VALUES (' . implode(', ', array_fill(0, count($returnFields), '?')) . ')';
         $insert = executeStatement($returnSql, $returnTypes, $returnValues);
         mysqli_stmt_close($insert);
 
-        $quantity = (int)$loan[$loanQuantity];
         $stock = executeStatement("UPDATE alat SET `$stockColumn` = `$stockColumn` + ? WHERE `$equipmentId` = ?", 'ii', [$quantity, (int)$loan[$loanEquipmentId]]);
         if (mysqli_stmt_affected_rows($stock) !== 1) {
             mysqli_stmt_close($stock);
+            if ($equipmentConditionColumn) {
+                $conditionUpdate = executeStatement("UPDATE alat SET `$equipmentConditionColumn` = ? WHERE `$equipmentId` = ?", 'si', [$condition, (int)$loan[$loanEquipmentId]]);
+                mysqli_stmt_close($conditionUpdate);
+            }
             throw new RuntimeException('Alat terkait tidak ditemukan; perubahan stok dibatalkan.');
         }
         mysqli_stmt_close($stock);
@@ -108,11 +114,27 @@ showMessage();
 <?php if ($lookupCode !== '' && !$receiptIdValue): ?><div class="alert alert-warning">Format kode tidak dikenali. Gunakan format PMJ-00000001 atau ID transaksi.</div>
 <?php elseif ($receiptIdValue && !$loan): ?><div class="alert alert-warning">Transaksi <?= h($lookupCode) ?> tidak ditemukan.</div>
 <?php elseif ($loan): ?>
+    <?php
+        $previewLateDays = 0;
+        $previewFine = 0;
+        if (strtolower((string)$loan[$loanStatus]) !== 'dikembalikan') {
+            $previewDue = new DateTimeImmutable(substr((string)$loan[$loanDue], 0, 10));
+            $previewToday = new DateTimeImmutable(date('Y-m-d'));
+            $previewLateDays = max(0, (int)$previewDue->diff($previewToday)->format('%r%a'));
+            $previewFine = $previewLateDays * 2000 * (int)$loan[$loanQuantity];
+        }
+    ?>
     <?php if (in_array(strtolower((string)$loan[$loanStatus]), ['dikembalikan', 'ditolak', 'selesai', 'returned'], true)): ?>
         <div class="alert alert-info">Transaksi <?= h(formatReceiptCode((int)$loan['loan_id'])) ?> sudah berstatus <?= h($loan[$loanStatus]) ?>.</div>
     <?php else: ?>
         <div class="card border-0 shadow-sm mb-4"><div class="card-body"><h2 class="h5 fw-bold">Verifikasi <?= h(formatReceiptCode((int)$loan['loan_id'])) ?></h2>
             <div class="row g-2 mb-4"><div class="col-md-3"><span class="text-muted">Peminjam</span><div class="fw-semibold"><?= h($loan['borrower_name'] ?? '—') ?></div></div><div class="col-md-3"><span class="text-muted">Alat</span><div class="fw-semibold"><?= h($loan['equipment_name'] ?? '—') ?></div></div><div class="col-md-2"><span class="text-muted">Jumlah</span><div class="fw-semibold"><?= (int)$loan[$loanQuantity] ?></div></div><div class="col-md-4"><span class="text-muted">Jatuh tempo</span><div class="fw-semibold"><?= h($loan[$loanDue]) ?></div></div></div>
+            <div class="alert <?= $previewLateDays > 0 ? 'alert-danger' : 'alert-success' ?> py-2">
+                <strong>Terlambat:</strong> <?= $previewLateDays ?> hari
+                <span class="mx-2">·</span>
+                <strong>Denda:</strong> Rp <?= number_format($previewFine, 0, ',', '.') ?>
+                <span class="text-muted">(Rp 2.000/hari/unit)</span>
+            </div>
             <form method="post" class="row g-3"><input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>"><input type="hidden" name="action" value="return"><input type="hidden" name="receipt_code" value="<?= h(formatReceiptCode((int)$loan['loan_id'])) ?>">
                 <div class="col-md-4"><label class="form-label">Kondisi alat saat kembali</label><select class="form-select" name="kondisi_kembali" required><?php foreach (['baik', 'rusak ringan', 'rusak berat'] as $condition): ?><option value="<?= h($condition) ?>"><?= h(ucfirst($condition)) ?></option><?php endforeach; ?></select></div>
                 <div class="col-md-8"><label class="form-label">Catatan pemeriksaan (opsional)</label><input class="form-control" name="catatan" maxlength="255"></div>

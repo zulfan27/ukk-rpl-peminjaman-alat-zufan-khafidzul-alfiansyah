@@ -82,19 +82,30 @@ try {
                     throw new InvalidArgumentException('Tidak ada nomor unit aset yang dapat dialokasikan untuk ' . $tool['nama_alat'] . '.');
                 }
                 $identifier = assetIdentifier($format, (string)$tool['kode_alat'], $nextUnit);
-                if (strlen($identifier) > 160 || code128Svg($identifier) === null) {
+                $unitBarcode = unitBarcodeCode((int)$id, $nextUnit);
+                $suffix = 1;
+                while (true) {
+                    $dupStmt = executeStatement('SELECT COUNT(*) AS total FROM inventaris_unit WHERE barcode_value = ?', 's', [$unitBarcode]);
+                    $dupCount = (int)(statementRow($dupStmt)['total'] ?? 0);
+                    mysqli_stmt_close($dupStmt);
+                    if ($dupCount === 0) {
+                        break;
+                    }
+                    $unitBarcode = unitBarcodeCode((int)$id, $nextUnit) . '-' . $suffix++;
+                }
+                if (strlen($identifier) > 160 || strlen($unitBarcode) > 160 || code128Svg($identifier) === null || code128Svg($unitBarcode) === null) {
                     throw new InvalidArgumentException('Format ID menghasilkan barcode yang terlalu panjang atau tidak dapat dipindai untuk ' . $tool['nama_alat'] . '.');
                 }
                 $insert = executeStatement(
                     'INSERT INTO inventaris_unit (id_alat, nomor_unit, id_unik, barcode_value) VALUES (?, ?, ?, ?)',
                     'iiss',
-                    [(int)$id, $nextUnit, $identifier, $identifier]
+                    [(int)$id, $nextUnit, $identifier, $unitBarcode]
                 );
                 mysqli_stmt_close($insert);
                 $units[] = [
                     'nomor_unit' => $nextUnit,
                     'id_unik' => $identifier,
-                    'barcode_value' => $identifier,
+                    'barcode_value' => $unitBarcode,
                 ];
                 $nextUnit++;
             }
